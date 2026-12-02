@@ -26,9 +26,10 @@ mappings=(
 "tcp|4000-4400|10.1.1.33||ss1 tcp"
 "udp|4000-4400|10.1.1.33||ss1 udp"
 
-"tcp|8443|10.1.1.110||syncthing discovery"
-"tcp|22067|10.1.1.110||syncthing relay"
-"tcp|22070|10.1.1.110||syncthing relay"
+"tcp|8443|10.1.1.29||syncthing discovery"
+"tcp|22067|10.1.1.29||syncthing relay"
+"tcp|22070|10.1.1.29||syncthing relay"
+"tcp|8333|10.1.1.29||safekeep"
 
 "tcp|5666|10.1.1.199|5666|fnOS web"
 
