@@ -3179,7 +3179,7 @@ repos:
     hooks:
       - id: git-diff-check
         name: git diff whitespace/conflict check
-        entry: bash -lc 'git --no-pager diff --check --cached --'
+        entry: git --no-pager diff --check --cached --
         language: system
         pass_filenames: false
       - id: check-staged-no-binary

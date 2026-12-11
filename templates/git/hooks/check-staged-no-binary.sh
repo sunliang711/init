@@ -45,7 +45,7 @@ path_is_allowed() {
 load_allow_regex
 
 binary_paths="$(
-    git diff --cached --numstat --diff-filter=AM -- |
+    git -c core.quotePath=false diff --cached --numstat --diff-filter=AM -- |
         awk -F '\t' '$1 == "-" && $2 == "-" { print $3 }' |
         while IFS= read -r path; do
             [ -n "${path}" ] || continue

@@ -67,7 +67,7 @@ while IFS= read -r path; do
         too_large_paths="${too_large_paths}${path} (${size_kb} KB)\n"
     fi
 done <<EOF
-$(git diff --cached --name-only --diff-filter=AM --)
+$(git -c core.quotePath=false diff --cached --name-only --diff-filter=AM --)
 EOF
 
 if [ -n "${too_large_paths}" ]; then
