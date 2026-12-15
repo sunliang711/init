@@ -547,7 +547,8 @@ test_zsh_install_uninstall() {
     assert_symlink_target "${TEST_HOME}/.zshrc" "${ROOT_DIR}/config/zsh/zshrc"
     assert_find_count "${TEST_HOME}" ".zshrc.init.bak.*" 1
     assert_file_contains "${TEST_HOME}/.ssh/config" "# managed-by: init/sshconfig"
-    assert_file_contains "${TEST_HOME}/.ssh/config" "Include ${ROOT_DIR}/config/ssh/local.conf"
+    assert_file_contains "${TEST_HOME}/.ssh/config" "Include ~/.ssh/config.local"
+    assert_file_contains "${TEST_HOME}/.ssh/config" "Include ${ROOT_DIR}/config/ssh/shared.conf"
     assert_find_count "${TEST_HOME}/.ssh" "config.init.bak.*" 1
     assert_file_contains "${TEST_HOME}/.editrc" "bind -v"
     assert_file_contains "${TEST_HOME}/.inputrc" "set editing-mode vi"

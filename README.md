@@ -55,7 +55,6 @@ This repo is used across multiple machines.
 - Shared public SSH hosts can live in `config/ssh/shared.conf`.
 - Main local extension points:
   - `config/shell/local.sh`
-  - `config/ssh/local.conf`
   - `~/.ssh/config.local`
 
 See [docs/local-config.md](docs/local-config.md) for the current boundary and local templates.

@@ -12,15 +12,10 @@ This repository is shared across multiple machines, so tracked config should sta
   - Git identity defaults such as `INIT_GIT_USER_NAME` and `INIT_GIT_USER_EMAIL` also belong here when they differ by machine or account.
   - Start from `config/shell/local.example.sh`.
 
-- `config/ssh/local.conf`
-  - Ignored by git.
+- `~/.ssh/config.local`
   - Included by the generated `~/.ssh/config` wrapper written by `bootstrap/components/zsh-setup.sh install`.
   - Use it for machine-local SSH hosts, agent sockets, OrbStack includes, and network-specific host aliases.
   - Start from `config/ssh/local.example.conf`.
-
-- `~/.ssh/config.local`
-  - Also included by the generated `~/.ssh/config` wrapper.
-  - Useful when you want local SSH overrides outside this repo.
 
 ## Shared Files
 
