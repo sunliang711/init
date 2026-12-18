@@ -172,6 +172,8 @@ setup_test_env() {
 
     export HOME="${TEST_HOME}"
     export INIT_HOME="${TEST_HOME}"
+    export XDG_CONFIG_HOME="${TEST_HOME}/.config"
+    unset INIT_REPO_UPDATE_CONFIG
     export PATH="${TEST_BIN}:${ORIGINAL_PATH}"
     export TEST_STATE_DIR
     export ZSH="${TEST_HOME}/.oh-my-zsh"
@@ -288,9 +290,15 @@ if [ "$#" -ge 2 ] && [ "$1" = "-C" ]; then
         exit 0
         ;;
     "diff-index --quiet HEAD")
+        if [ -e "${repo_dir}/.git/fake-dirty" ]; then
+            exit 1
+        fi
         exit 0
         ;;
     "pull --ff-only ")
+        if [ -e "${repo_dir}/.git/fake-pull-fail" ]; then
+            exit 1
+        fi
         printf 'pulled %s\n' "${repo_dir}" >>"${state_dir}/git-pulls.log"
         exit 0
         ;;
@@ -447,6 +455,7 @@ smoke_checks() {
     run bash "${ROOT_DIR}/bootstrap/components/tmux-setup.sh" help
     run bash "${ROOT_DIR}/bootstrap/components/vim-setup.sh" help
     run bash "${ROOT_DIR}/bootstrap/jobs/repo-update.sh" help
+    run bash "${ROOT_DIR}/bootstrap/jobs/repo-update.sh" list
     run bash "${ROOT_DIR}/bin/sdctl" help
 }
 
@@ -879,6 +888,78 @@ test_update_init_macos_launch_agent() {
     assert_file_contains "${crontab_file}" "15 3 * * * echo existing"
 }
 
+test_update_multiple_repos() {
+    local config_file
+    local list_output
+    local repo_alpha
+    local repo_beta
+    local repo_dirty
+    local repo_not_git
+    local pull_count
+
+    setup_test_env update-multi
+    install_fake_git
+
+    list_output="${TEST_ROOT}/list-no-config.out"
+    run env HOME="${TEST_HOME}" INIT_HOME="${TEST_HOME}" XDG_CONFIG_HOME="${TEST_HOME}/.config" PATH="${PATH}" \
+        bash "${ROOT_DIR}/bootstrap/jobs/repo-update.sh" list >"${list_output}"
+    assert_file_contains "${list_output}" "(not found; base repo only)"
+    assert_file_contains "${list_output}" "${ROOT_DIR}"
+
+    repo_alpha="${TEST_HOME}/repos/alpha"
+    repo_beta="${TEST_HOME}/repos/beta"
+    repo_dirty="${TEST_HOME}/repos/dirty"
+    repo_not_git="${TEST_HOME}/repos/not-a-git"
+    mkdir -p "${repo_alpha}/.git" "${repo_beta}/.git" "${repo_dirty}/.git" "${repo_not_git}"
+    : >"${repo_dirty}/.git/fake-dirty"
+    repo_alpha="$(CDPATH='' cd -- "${repo_alpha}" && pwd -P)"
+    repo_beta="$(CDPATH='' cd -- "${repo_beta}" && pwd -P)"
+    repo_dirty="$(CDPATH='' cd -- "${repo_dirty}" && pwd -P)"
+    repo_not_git="$(CDPATH='' cd -- "${repo_not_git}" && pwd -P)"
+
+    config_file="${TEST_HOME}/.config/init/repos"
+    mkdir -p "$(dirname "${config_file}")"
+    cat >"${config_file}" <<EOF
+# extra repositories
+${ROOT_DIR}/
+~/repos/alpha/
+\$HOME/repos/beta
+~/repos/alpha
+~/repos/dirty
+~/repos/missing
+~/repos/not-a-git
+relative/repo
+EOF
+
+    list_output="${TEST_ROOT}/list-with-config.out"
+    run env HOME="${TEST_HOME}" INIT_HOME="${TEST_HOME}" XDG_CONFIG_HOME="${TEST_HOME}/.config" PATH="${PATH}" \
+        bash "${ROOT_DIR}/bootstrap/jobs/repo-update.sh" list >"${list_output}"
+    assert_file_contains "${list_output}" "Config: ${config_file} (found)"
+    assert_file_contains "${list_output}" "${repo_alpha}"
+    assert_file_contains "${list_output}" "${repo_beta}"
+
+    run env HOME="${TEST_HOME}" INIT_HOME="${TEST_HOME}" XDG_CONFIG_HOME="${TEST_HOME}/.config" PATH="${PATH}" \
+        bash "${ROOT_DIR}/bootstrap/jobs/repo-update.sh" update
+
+    pull_count="$(grep -Fxc "pulled ${ROOT_DIR}" "${TEST_STATE_DIR}/git-pulls.log" | tr -d '[:space:]')"
+    assert_equals "1" "${pull_count}" "base repo pull count"
+    pull_count="$(grep -Fxc "pulled ${repo_alpha}" "${TEST_STATE_DIR}/git-pulls.log" | tr -d '[:space:]')"
+    assert_equals "1" "${pull_count}" "alpha repo pull count"
+    assert_file_contains "${TEST_STATE_DIR}/git-pulls.log" "pulled ${repo_beta}"
+    assert_file_not_contains "${TEST_STATE_DIR}/git-pulls.log" "pulled ${repo_dirty}"
+    assert_file_not_contains "${TEST_STATE_DIR}/git-pulls.log" "pulled ${repo_not_git}"
+
+    : >"${TEST_STATE_DIR}/git-pulls.log"
+    : >"${repo_alpha}/.git/fake-pull-fail"
+    if env HOME="${TEST_HOME}" INIT_HOME="${TEST_HOME}" XDG_CONFIG_HOME="${TEST_HOME}/.config" PATH="${PATH}" \
+        bash "${ROOT_DIR}/bootstrap/jobs/repo-update.sh" update; then
+        fail "expected update to exit non-zero when a repo pull fails"
+    fi
+    assert_file_contains "${TEST_STATE_DIR}/git-pulls.log" "pulled ${ROOT_DIR}"
+    assert_file_contains "${TEST_STATE_DIR}/git-pulls.log" "pulled ${repo_beta}"
+    assert_file_not_contains "${TEST_STATE_DIR}/git-pulls.log" "pulled ${repo_alpha}"
+}
+
 integration_checks() {
     run test_runtime_targets_sudo_user_repo
     run test_runtime_targets_current_user_repo
@@ -894,6 +975,7 @@ integration_checks() {
     run test_vim_global_rejects_unsupported_os
     run test_update_init
     run test_update_init_macos_launch_agent
+    run test_update_multiple_repos
 }
 
 bats_checks() {
