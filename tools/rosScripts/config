@@ -26,7 +26,6 @@ mappings=(
 "tcp|22067|10.1.1.29||syncthing relay"
 "tcp|22070|10.1.1.29||syncthing relay"
 "tcp|8333|10.1.1.29||safekeep"
-"tcp|5666|10.1.1.199|5666|fnOS web"
 "tcp|9605|10.1.1.33||http proxy only for aliyun|47.92.194.5"
 "tcp|8977|10.1.1.29||engram"
 )
