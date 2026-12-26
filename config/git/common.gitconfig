@@ -1,0 +1,37 @@
+[init]
+	defaultBranch = main
+
+[pull]
+	rebase = false
+
+[push]
+	default = simple
+
+[http]
+	postBuffer = 524288000
+
+[alias]
+	tree = log --pretty=format:%Cgreen%h %Cred%d %Cblue%s %x09%Creset[%cn %cd] --graph --date=iso
+	list = config --global --list
+
+[credential]
+	helper = osxkeychain
+
+[core]
+	excludesfile = ~/.local/apps/init/config/git/.gitignore_global
+
+[user]
+	name = sunliang711
+	email = sunliang711@163.com
+
+[includeIf "hasconfig:remote.*.url:https://gitlab.finex18.com/**"]
+	path = ~/.local/apps/init/config/git/finex18.identity.gitconfig
+
+[includeIf "hasconfig:remote.*.url:git@gitlab.finex18.com:*/**"]
+	path = ~/.local/apps/init/config/git/finex18.identity.gitconfig
+
+[includeIf "hasconfig:remote.*.url:git@github.com:*/**"]
+	path = ~/.local/apps/init/config/git/github.identity.gitconfig
+
+[includeIf "hasconfig:remote.*.url:https://github.com/**"]
+	path = ~/.local/apps/init/config/git/github.identity.gitconfig
