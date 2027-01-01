@@ -23,6 +23,41 @@ export COPYFILE_DISABLE=1
 
 #BEGIN PATH
 # export PATH=""
+_init_setup_macos_homebrew() {
+    local candidates="${INIT_BREW_CANDIDATES:-/opt/homebrew/bin/brew:/usr/local/bin/brew}"
+    local brew_bin=""
+    local brew_dir=""
+
+    [ "$(uname -s)" = "Darwin" ] || return 0
+
+    while [ -n "${candidates}" ]; do
+        brew_bin="${candidates%%:*}"
+        if [ "${brew_bin}" = "${candidates}" ]; then
+            candidates=""
+        else
+            candidates="${candidates#*:}"
+        fi
+
+        if [ -n "${brew_bin}" ] && [ -x "${brew_bin}" ]; then
+            brew_dir="${brew_bin%/*}"
+            case ":${PATH}:" in
+            *":${brew_dir}:"*)
+                if [ -z "${HOMEBREW_PREFIX:-}" ]; then
+                    eval "$("${brew_bin}" shellenv)"
+                fi
+                ;;
+            *)
+                eval "$("${brew_bin}" shellenv)"
+                ;;
+            esac
+            return 0
+        fi
+    done
+}
+
+_init_setup_macos_homebrew
+unset -f _init_setup_macos_homebrew
+
 append_paths "$HOME/.bin" "$HOME/.local/bin"
 append_paths "$HOME/.npm/bin" "$HOME/.cargo/bin" "$GOPATH/bin" "${INIT_REPO_ROOT}/bin"
 

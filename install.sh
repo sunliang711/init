@@ -481,6 +481,9 @@ run_selected_checks() {
     done
 
     if [ "$error_checks" -gt 0 ]; then
+        if [ "$(uname -s)" = "Darwin" ] && ! command -v brew >/dev/null 2>&1; then
+            log WARNING "Homebrew was not found in PATH. Install Homebrew or load 'brew shellenv', then install missing commands and re-run."
+        fi
         log FATAL "Prerequisite checks failed for ${error_checks} component(s)"
     fi
 }

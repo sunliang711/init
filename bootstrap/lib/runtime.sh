@@ -124,6 +124,42 @@ else
     export PATH
 fi
 
+# 在 macOS 下探测已安装但尚未加入当前会话 PATH 的 Homebrew，避免后续依赖检查误报缺失。
+_init_ensure_macos_brew_in_path() {
+    local candidates="${INIT_BREW_CANDIDATES:-/opt/homebrew/bin/brew:/usr/local/bin/brew}"
+    local brew_bin=""
+    local brew_dir=""
+
+    [ "$(uname -s)" = "Darwin" ] || return 0
+
+    while [ -n "${candidates}" ]; do
+        brew_bin="${candidates%%:*}"
+        if [ "${brew_bin}" = "${candidates}" ]; then
+            candidates=""
+        else
+            candidates="${candidates#*:}"
+        fi
+
+        if [ -n "${brew_bin}" ] && [ -x "${brew_bin}" ]; then
+            brew_dir="${brew_bin%/*}"
+            case ":${PATH}:" in
+            *":${brew_dir}:"*)
+                if [ -z "${HOMEBREW_PREFIX:-}" ]; then
+                    eval "$("${brew_bin}" shellenv)"
+                fi
+                ;;
+            *)
+                eval "$("${brew_bin}" shellenv)"
+                ;;
+            esac
+            return 0
+        fi
+    done
+}
+
+_init_ensure_macos_brew_in_path
+unset -f _init_ensure_macos_brew_in_path
+
 if command -v tput >/dev/null 2>&1; then
     ncolors=$(tput colors 2>/dev/null)
 fi

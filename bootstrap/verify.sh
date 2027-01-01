@@ -405,6 +405,42 @@ EOF
     chmod +x "${TEST_BIN}/uname"
 }
 
+install_fake_homebrew() {
+    local brew_prefix="${TEST_ROOT}/opt/homebrew"
+    local brew_bin_dir="${brew_prefix}/bin"
+    local brew_sbin_dir="${brew_prefix}/sbin"
+
+    mkdir -p "${brew_bin_dir}" "${brew_sbin_dir}"
+
+    cat >"${brew_bin_dir}/brew" <<EOF
+#!/bin/sh
+set -eu
+
+if [ "\${1:-}" = "shellenv" ]; then
+    printf 'shellenv\n' >>"${TEST_STATE_DIR}/brew-shellenv.log"
+    cat <<'SHELLENV'
+export HOMEBREW_PREFIX="${brew_prefix}"
+export HOMEBREW_CELLAR="${brew_prefix}/Cellar"
+export HOMEBREW_REPOSITORY="${brew_prefix}"
+export PATH="${brew_bin_dir}:${brew_sbin_dir}\${PATH+:\$PATH}"
+SHELLENV
+    exit 0
+fi
+
+exit 0
+EOF
+    chmod +x "${brew_bin_dir}/brew"
+
+    cat >"${brew_bin_dir}/tmux" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+    chmod +x "${brew_bin_dir}/tmux"
+
+    FAKE_BREW_PREFIX="${brew_prefix}"
+    FAKE_BREW_BIN="${brew_bin_dir}"
+}
+
 path_checks() {
     if rg -n '\.local/apps/init' "${RUNTIME_PATH_FILES[@]}" >/dev/null; then
         echo "Unexpected hardcoded init repo path found in runtime files:" >&2
@@ -960,6 +996,102 @@ EOF
     assert_file_not_contains "${TEST_STATE_DIR}/git-pulls.log" "pulled ${repo_alpha}"
 }
 
+test_runtime_loads_macos_homebrew_into_path() {
+    local check_output
+
+    setup_test_env brew-runtime-macos
+    install_fake_uname Darwin
+    install_fake_git
+    install_fake_homebrew
+
+    # 未加载 Homebrew 到当前 PATH 时，install.sh check 也应自动探测到 brew 中的 tmux。
+    run env -i HOME="${TEST_HOME}" INIT_HOME="${TEST_HOME}" TERM="xterm-256color" \
+        PATH="${TEST_BIN}:/usr/bin:/bin" \
+        INIT_BREW_CANDIDATES="${FAKE_BREW_BIN}/brew" \
+        bash "${ROOT_DIR}/install.sh" check --components tmux
+
+    assert_file_contains "${TEST_STATE_DIR}/brew-shellenv.log" "shellenv"
+
+    # 未安装 Homebrew 且当前 PATH 缺少 tmux 时，应失败并给出 Homebrew 提示。
+    check_output="${TEST_ROOT}/missing-brew.out"
+    if env -i HOME="${TEST_HOME}" INIT_HOME="${TEST_HOME}" TERM="xterm-256color" \
+        PATH="${TEST_BIN}:/usr/bin:/bin" \
+        INIT_BREW_CANDIDATES="${TEST_ROOT}/missing/brew" \
+        bash "${ROOT_DIR}/install.sh" check --components tmux >"${check_output}" 2>&1; then
+        fail "expected install.sh check to fail when tmux and brew are absent"
+    fi
+
+    assert_file_contains "${check_output}" "need command tmux"
+    assert_file_contains "${check_output}" "Homebrew was not found in PATH"
+}
+
+test_runtime_skips_homebrew_on_linux() {
+    local check_output
+
+    setup_test_env brew-runtime-linux
+    install_fake_uname Linux
+    install_fake_git
+    install_fake_homebrew
+
+    check_output="${TEST_ROOT}/linux-missing-tmux.out"
+    if env -i HOME="${TEST_HOME}" INIT_HOME="${TEST_HOME}" TERM="xterm-256color" \
+        PATH="${TEST_BIN}:/usr/bin:/bin" \
+        INIT_BREW_CANDIDATES="${FAKE_BREW_BIN}/brew" \
+        bash "${ROOT_DIR}/install.sh" check --components tmux >"${check_output}" 2>&1; then
+        fail "expected install.sh check to fail on Linux when tmux is not in PATH"
+    fi
+
+    assert_not_exists "${TEST_STATE_DIR}/brew-shellenv.log"
+    assert_file_contains "${check_output}" "need command tmux"
+    assert_file_not_contains "${check_output}" "Homebrew was not found in PATH"
+}
+
+test_zsh_environment_loads_homebrew_once_on_macos() {
+    local probe_output
+    local shellenv_count
+    local brew_path_count
+
+    setup_test_env brew-env-macos
+    install_fake_uname Darwin
+    install_fake_homebrew
+
+    probe_output="${TEST_ROOT}/zsh-macos-env.out"
+    env -i HOME="${TEST_HOME}" TERM="xterm-256color" \
+        PATH="${TEST_BIN}:/usr/bin:/bin" \
+        INIT_REPO_ROOT="${ROOT_DIR}" \
+        INIT_BREW_CANDIDATES="${FAKE_BREW_BIN}/brew" \
+        zsh -c 'source "${INIT_REPO_ROOT}/config/shell/init.sh"; source "${INIT_REPO_ROOT}/config/shell/init.sh"; printf "HOMEBREW_PREFIX=%s\nTMUX=%s\nPATH=%s\n" "${HOMEBREW_PREFIX:-}" "$(command -v tmux || true)" "${PATH}"' >"${probe_output}"
+
+    assert_file_contains "${probe_output}" "HOMEBREW_PREFIX=${FAKE_BREW_PREFIX}"
+    assert_file_contains "${probe_output}" "TMUX=${FAKE_BREW_BIN}/tmux"
+
+    shellenv_count="$(wc -l <"${TEST_STATE_DIR}/brew-shellenv.log" | tr -d '[:space:]')"
+    assert_equals "1" "${shellenv_count}" "brew shellenv call count"
+
+    brew_path_count="$(sed -n 's/^PATH=//p' "${probe_output}" | tr ':' '\n' | grep -Fxc "${FAKE_BREW_BIN}" | tr -d '[:space:]')"
+    assert_equals "1" "${brew_path_count}" "brew bin entries in PATH"
+}
+
+test_zsh_environment_skips_homebrew_on_linux() {
+    local probe_output
+
+    setup_test_env brew-env-linux
+    install_fake_uname Linux
+    install_fake_homebrew
+
+    probe_output="${TEST_ROOT}/zsh-linux-env.out"
+    env -i HOME="${TEST_HOME}" TERM="xterm-256color" \
+        PATH="${TEST_BIN}:/usr/bin:/bin" \
+        INIT_REPO_ROOT="${ROOT_DIR}" \
+        INIT_BREW_CANDIDATES="${FAKE_BREW_BIN}/brew" \
+        zsh -c 'source "${INIT_REPO_ROOT}/config/shell/init.sh"; printf "HOMEBREW_PREFIX=%s\nTMUX=%s\nPATH=%s\n" "${HOMEBREW_PREFIX:-}" "$(command -v tmux || true)" "${PATH}"' >"${probe_output}"
+
+    assert_not_exists "${TEST_STATE_DIR}/brew-shellenv.log"
+    assert_file_contains "${probe_output}" "HOMEBREW_PREFIX="
+    assert_file_contains "${probe_output}" "TMUX="
+    assert_file_not_contains "${probe_output}" "${FAKE_BREW_PREFIX}"
+}
+
 integration_checks() {
     run test_runtime_targets_sudo_user_repo
     run test_runtime_targets_current_user_repo
@@ -976,6 +1108,10 @@ integration_checks() {
     run test_update_init
     run test_update_init_macos_launch_agent
     run test_update_multiple_repos
+    run test_runtime_loads_macos_homebrew_into_path
+    run test_runtime_skips_homebrew_on_linux
+    run test_zsh_environment_loads_homebrew_once_on_macos
+    run test_zsh_environment_skips_homebrew_on_linux
 }
 
 bats_checks() {
