@@ -1,4 +1,5 @@
 #!/bin/bash
+callerDir="$(pwd)"
 rpath="$(readlink "${BASH_SOURCE[0]}")"
 if [ -z "$rpath" ];then
     rpath=${BASH_SOURCE[0]}
@@ -162,6 +163,47 @@ function printLaunchStatusRow(){
     label="$1"
     name="$2"
     printf "%s    %-10s %-8s %-8s %-45s %s\n" "$launchMark" "$launchStatus" "$launchRunning" "$launchPid" "$label" "$name"
+}
+
+# 将相对路径按调用方原始工作目录解析为路径。
+function resolveCallerPath(){
+    local p="$1"
+    case "$p" in
+        /*)
+            printf '%s\n' "$p"
+            ;;
+        "~")
+            printf '%s\n' "$home"
+            ;;
+        "~/"*)
+            printf '%s\n' "$home/${p#\~/}"
+            ;;
+        *)
+            printf '%s\n' "${callerDir%/}/$p"
+            ;;
+    esac
+}
+
+# 目标文件已存在时提示确认是否覆盖，避免误覆盖现有 plist。
+function confirmOverwrite(){
+    local path="$1"
+    local answer
+    if [ -d "$path" ];then
+        echo "${red}Target is a directory: $path${reset}"
+        exit 1
+    fi
+    if [ -e "$path" ];then
+        echo -n "Overwrite $path? [y/N] "
+        read -r answer
+        case "$answer" in
+            y|Y|yes|YES)
+                ;;
+            *)
+                echo "Canceled."
+                exit 1
+                ;;
+        esac
+    fi
 }
 
 # 清理 new 命令创建的临时 plist，除非需要保留给用户修正。
@@ -416,6 +458,102 @@ dump(){
     echo "Copied: $src -> $dst"
 }
 
+# 把 ~/Library/LaunchAgents 中的 plist 导出到当前目录或指定目录。
+function exportPlist(){
+    agentname "$1"
+    ensureAgentFile
+
+    if [ "$#" -ge 2 ] && [ -z "$2" ];then
+        echo "${red}Target directory must not be empty.${reset}"
+        exit 1
+    fi
+
+    local targetDir src dst
+    if [ -n "${2:-}" ];then
+        targetDir="$(resolveCallerPath "$2")"
+    else
+        targetDir="$callerDir"
+    fi
+
+    if [ -e "$targetDir" ] && [ ! -d "$targetDir" ];then
+        echo "${red}Target is not a directory: $targetDir${reset}"
+        exit 1
+    fi
+    if [ ! -d "$targetDir" ];then
+        if ! mkdir -p "$targetDir";then
+            echo "${red}Failed to create directory: $targetDir${reset}"
+            exit 1
+        fi
+    fi
+    targetDir="$(cd "$targetDir" && pwd)"
+
+    src="$agentfullname"
+    dst="${targetDir%/}/$(basename "$agentfullname")"
+    if [ "$src" = "$dst" ] || { [ -e "$dst" ] && [ "$src" -ef "$dst" ]; };then
+        echo "${red}Source and destination are the same file: $dst${reset}"
+        exit 1
+    fi
+
+    confirmOverwrite "$dst"
+
+    if ! /bin/cp "$src" "$dst";then
+        echo "${red}Failed to export: $src -> $dst${reset}"
+        exit 1
+    fi
+    echo "Exported: $src -> $dst"
+}
+
+# 校验并导入外部 plist 文件到 ~/Library/LaunchAgents（不自动 load）。
+function importPlist(){
+    if [ -z "${1:-}" ];then
+        echo "need plist file."
+        exit 1
+    fi
+    if [ "$#" -ge 2 ] && [ -z "$2" ];then
+        echo "${red}Agent name must not be empty.${reset}"
+        exit 1
+    fi
+
+    local src targetName label
+    src="$(resolveCallerPath "$1")"
+    if [ ! -f "$src" ];then
+        echo "${red}Source file not found: $src${reset}"
+        exit 1
+    fi
+
+    if ! plutil -lint "$src" >/dev/null;then
+        echo "${red}Invalid plist, not imported: $src${reset}"
+        exit 1
+    fi
+
+    targetName="${2:-$(basename "$src")}"
+    agentname "$targetName"
+    ensureAgentPath
+
+    if [ -e "$agentfullname" ] && [ "$src" -ef "$agentfullname" ];then
+        echo "${red}Source and destination are the same file: $agentfullname${reset}"
+        exit 1
+    fi
+
+    confirmOverwrite "$agentfullname"
+
+    if ! /bin/cp "$src" "$agentfullname";then
+        echo "${red}Failed to import: $src -> $agentfullname${reset}"
+        exit 1
+    fi
+    if ! chmod 644 "$agentfullname";then
+        echo "${red}Failed to chmod: $agentfullname${reset}"
+        exit 1
+    fi
+    echo "Imported: $src -> $agentfullname"
+
+    label="$(agentLabelFromFile "$agentfullname")"
+    setLaunchStatus "$label"
+    if [ "$launchStatus" = "loaded" ];then
+        echo "Note: $label is currently loaded; run '$(basename "$0") reload $(basename "$agentfullname" .plist)' to apply changes."
+    fi
+}
+
 rm(){
     agentname "$1"
     ensureAgentFile
@@ -466,6 +604,8 @@ ${bold}Commands${reset}:
   status NAME                  Show one plist loaded/running/PID status
   new NAME                     Create a plist from an editable template
   dump SRC_NAME DST_NAME       Copy an existing plist and update its Label
+  export NAME [DIR]            Export a plist to current or target directory
+  import FILE [NAME]           Import a plist file into LaunchAgents
   edit NAME                    Edit an existing plist
   rm NAME                      Remove an existing plist after confirmation
   load NAME                    launchctl bootstrap the plist into current gui domain
@@ -478,6 +618,9 @@ ${bold}Commands${reset}:
 ${bold}Examples${reset}:
   $(basename "$0") new com.example.agent
   $(basename "$0") dump com.eagle.sync-work com.example.agent
+  $(basename "$0") export com.example.agent
+  $(basename "$0") export com.example.agent ./backup
+  $(basename "$0") import ./com.example.agent.plist
   $(basename "$0") edit com.example.agent
   $(basename "$0") status com.example.agent
   $(basename "$0") load com.example.agent
@@ -486,6 +629,7 @@ ${bold}Notes${reset}:
   NAME can omit the .plist suffix.
   Files are managed under ~/Library/LaunchAgents.
   new opens a temp plist first and saves only after you confirm with y/yes.
+  import validates the plist with plutil before copying and does not auto-load it.
 EOF2
 }
 function loadENV(){
@@ -522,6 +666,14 @@ function unloadENV(){
 case "$1" in
      ""|-h|--help|help)
         help
+        ;;
+    export)
+        shift
+        exportPlist "$@"
+        ;;
+    import)
+        shift
+        importPlist "$@"
         ;;
     load|unload|reload|start|stop|list|status|new|dump|rm|edit|em)
         "$@"
